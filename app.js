@@ -6,20 +6,42 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};
 const today = () => new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
 
 const CATS = {
-  chi: ['Ăn uống', 'Nhà ở', 'Đi lại', 'Điện nước', 'Con cái', 'Sức khỏe', 'Khác'],
+  chi: ['Ăn uống', 'Tiền nhà', 'Đi lại', 'Điện nước', 'Con cái', 'Sức khỏe', 'Mỹ phẩm', 'Mua sắm', 'Khác'],
   thu: ['Lương', 'Thưởng', 'Khác']
 };
 const ICONS = {
   'Ăn uống': '🍜',
+  'Tiền nhà': '🏠',
   'Nhà ở': '🏠',
   'Đi lại': '🚗',
   'Điện nước': '💡',
   'Con cái': '👶',
   'Sức khỏe': '💊',
+  'Mỹ phẩm': '💄',
+  'Mua sắm': '🛍️',
   'Lương': '💰',
   'Thưởng': '🎁',
   'Khác': '📝'
 };
+const COLORS = ['#C83E6D', '#F59E0B', '#10B981', '#3B82F6', '#8B5CF6', '#EC4899', '#14B8A6', '#F97316', '#64748B'];
+
+const PREF_KEY = 'thu_chi_prefs_v1';
+const REC_KEY = 'thu_chi_recurring_v1';
+const loadPrefs = () => {
+  try { return JSON.parse(localStorage.getItem(PREF_KEY) || '{}'); } catch { return {}; }
+};
+const loadRec = () => {
+  try { return JSON.parse(localStorage.getItem(REC_KEY) || '[]'); } catch { return []; }
+};
+const saveRec = list => localStorage.setItem(REC_KEY, JSON.stringify(list));
+
+let prefs = Object.assign({ theme: 'pink', dark: false }, loadPrefs());
+const applyPrefs = () => {
+  document.body.dataset.theme = prefs.theme || 'pink';
+  document.body.dataset.dark = prefs.dark ? '1' : '0';
+  localStorage.setItem(PREF_KEY, JSON.stringify(prefs));
+};
+applyPrefs();
 
 if (!cfg.apiKey) {
   app.innerHTML = '<div class="c">Chưa có cấu hình Firebase. Mở file config.js và làm theo HUONG_DAN.md.</div>';
@@ -31,7 +53,10 @@ const A = await import(V + 'auth.js'), F = await import(V + 'firestore.js');
 const fb = initializeApp(cfg), auth = A.getAuth(fb);
 const db = F.initializeFirestore(fb, { localCache: F.persistentLocalCache() });
 
-let uid, me, house, tx = [], tab = 'home', month = today().slice(0, 7), edit = null, unsub, unsubH, budget = 0, filterWho = 'all';
+let uid, me, house, tx = [], tab = 'home', month = today().slice(0, 7), selectedDate = today();
+let edit = null, presetDate = null, unsub, unsubH, budget = 0;
+let filterWho = 'all', searchText = '', statType = 'chi', showCalc = true;
+
 const run = async f => { try { await f() } catch (e) { alert('Không thực hiện được: ' + (e.code || e.message)) } };
 
 A.onAuthStateChanged(auth, u => run(async () => {
@@ -116,6 +141,16 @@ const shift = (m, k) => {
   const d = new Date(Date.UTC(y, n - 1 + k, 1));
   return d.toISOString().slice(0, 7);
 };
+const fmtShortK = n => {
+  if (!n) return '';
+  if (Math.abs(n) >= 1e6) return (n / 1e6).toFixed(1).replace('.', ',') + 'M';
+  return Math.round(n / 1000).toLocaleString('vi-VN') + 'k';
+};
+const fmtDateVi = ds => {
+  const [y, m, d] = ds.split('-').map(Number);
+  const dow = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'][new Date(y, m - 1, d).getDay()];
+  return `${String(d).padStart(2, '0')}/${String(m).padStart(2, '0')}/${y} (${dow})`;
+};
 
 const item = x => {
   const bc = x.who === 'Chồng' ? 'chong' : (x.who === 'Quỹ chung' ? 'chung' : '');
@@ -126,6 +161,7 @@ const item = x => {
       <div class="tx-title">${esc(x.note || x.cat)}</div>
       <div class="tx-meta">
         <span class="badge ${bc}">${esc(x.who)}</span>
+        <span>${esc(x.cat)}</span>
         <span>${x.date.slice(8)}/${x.date.slice(5, 7)}</span>
       </div>
     </div>
@@ -143,14 +179,29 @@ function draw() {
   nav.innerHTML = tabs.map(([k, ic, t]) =>
     `<button data-t="${k}" class="${k === tab ? 'on' : ''}"><span class="ic">${ic}</span><span>${t}</span></button>`
   ).join('');
-  nav.querySelectorAll('button').forEach(b => b.onclick = () => { tab = b.dataset.t; edit = null; draw(); });
+  nav.querySelectorAll('button').forEach(b => b.onclick = () => { tab = b.dataset.t; edit = null; presetDate = null; draw(); });
 
   if (tab === 'add') return form();
 
   const l = inM(month), chi = sum(l, 'chi'), thu = sum(l, 'thu');
-  const shown = filterWho === 'all' ? l : l.filter(x => x.who === filterWho);
+  const byWho = filterWho === 'all' ? l : l.filter(x => x.who === filterWho);
+  const q = searchText.trim().toLowerCase();
+  const shown = q
+    ? byWho.filter(x => (x.note || '').toLowerCase().includes(q) || (x.cat || '').toLowerCase().includes(q) || (x.who || '').toLowerCase().includes(q))
+    : byWho;
 
   let h = `
+    <div class="top-brand">
+      <div class="brand-left">
+        <img src="icon.png" alt="Logo">
+        <div style="min-width:0">
+          <div class="brand-title">Thu chi nhà mình</div>
+          <div class="brand-sub">Bạn là ${esc(me || 'Thành viên')} · Đồng bộ 2 vợ chồng</div>
+        </div>
+      </div>
+      <div class="sync-pill">Realtime</div>
+    </div>
+
     <div class="month-bar">
       <button class="icon-btn" id="prev" aria-label="Tháng trước">‹</button>
       <b>Tháng ${month.slice(5)}/${month.slice(0, 4)}</b>
@@ -158,7 +209,8 @@ function draw() {
     </div>`;
 
   if (tab === 'home') {
-    const pct = budget ? Math.min(100, (chi / budget) * 100) : 0;
+    const pctRaw = budget ? (chi / budget) * 100 : 0;
+    const pct = Math.min(100, pctRaw);
     const isOver = budget && chi > budget;
     h += `
       <div class="c hero">
@@ -178,9 +230,11 @@ function draw() {
         ${budget ? `
           <div class="progress ${isOver ? 'over' : ''}"><div style="width:${pct}%"></div></div>
           <div class="bud-note ${isOver ? 'over' : ''}">
-            ${isOver ? '⚠️ Đã vượt ' + money(chi - budget) : 'Còn được chi ' + money(budget - chi)}
-          </div>` : '<div class="bud-note">Đặt hạn mức để dễ theo dõi chi tiêu mỗi tháng.</div>'}
+            Đã chi ${pctRaw.toFixed(0)}% · ${isOver ? 'Đã vượt ' + money(chi - budget) : 'Còn được chi ' + money(budget - chi)}
+          </div>` : '<div class="bud-note">Đặt hạn mức để theo dõi chi tiêu mỗi tháng.</div>'}
       </div>
+
+      <input class="search-box" id="q" placeholder="Tìm theo ghi chú, danh mục hoặc người chi..." value="${esc(searchText)}">
 
       <div class="chips">
         ${[['all', 'Tất cả'], ['Vợ', 'Vợ'], ['Chồng', 'Chồng'], ['Quỹ chung', 'Quỹ chung']].map(([k, t]) =>
@@ -190,7 +244,7 @@ function draw() {
 
       <div class="c">
         <div class="section-title">Giao dịch <span>${shown.length} khoản</span></div>
-        ${shown.map(item).join('') || '<div class="empty">Chưa có khoản nào.<br>Bấm nút <b>＋ Ghi</b> bên dưới để thêm nhé!</div>'}
+        ${shown.map(item).join('') || '<div class="empty">Không có khoản nào khớp.<br>Bấm nút <b>＋ Ghi</b> bên dưới để thêm.</div>'}
       </div>`;
   }
 
@@ -199,37 +253,140 @@ function draw() {
     const first = (new Date(y, m - 1, 1).getDay() + 6) % 7;
     const n = new Date(y, m, 0).getDate();
     const td = today();
-    h += '<div class="c"><div class="cal">' +
-      ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'].map(d => `<div class="dow">${d}</div>`).join('') +
-      '<span></span>'.repeat(first);
+    if (!selectedDate.startsWith(month)) selectedDate = td.startsWith(month) ? td : `${month}-01`;
+
+    const calBase = filterWho === 'all' ? l : l.filter(x => x.who === filterWho);
+    const cThu = sum(calBase, 'thu'), cChi = sum(calBase, 'chi'), net = cThu - cChi;
+
+    h += `
+      <div class="chips">
+        ${[['all', 'Tất cả'], ['Vợ', 'Vợ'], ['Chồng', 'Chồng'], ['Quỹ chung', 'Quỹ chung']].map(([k, t]) =>
+          `<button class="chip ${filterWho === k ? 'on' : ''}" data-w="${k}">${t}</button>`
+        ).join('')}
+      </div>
+
+      <div class="cal-summary">
+        <div class="cal-sum-box thu"><small>Thu tháng</small><b>+${money(cThu)}</b></div>
+        <div class="cal-sum-box chi"><small>Chi tháng</small><b>−${money(cChi)}</b></div>
+        <div class="cal-sum-box net"><small>Tổng kết</small><b>${net >= 0 ? '+' : '−'}${money(Math.abs(net))}</b></div>
+      </div>
+
+      <div class="c">
+        <div class="cal">
+          ${['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'].map(d => `<div class="dow">${d}</div>`).join('')}
+          ${'<div class="cal-empty"></div>'.repeat(first)}`;
+
     for (let d = 1; d <= n; d++) {
       const ds = `${month}-${String(d).padStart(2, '0')}`;
-      const c = sum(l.filter(x => +x.date.slice(8) === d), 'chi');
-      h += `<div class="cal-day ${ds === td ? 'today' : ''}">${d}<small>${c ? (c / 1000).toLocaleString('vi-VN', { maximumFractionDigits: 0 }) + 'k' : ''}</small></div>`;
+      const dayTx = calBase.filter(x => x.date === ds);
+      const dayThu = sum(dayTx, 'thu'), dayChi = sum(dayTx, 'chi');
+      const cls = ['cal-day'];
+      if (ds === td) cls.push('today');
+      if (ds === selectedDate) cls.push('selected');
+      h += `
+        <button type="button" class="${cls.join(' ')}" data-date="${ds}">
+          <span>${d}</span>
+          ${dayThu ? `<small class="c-thu">+${fmtShortK(dayThu)}</small>` : ''}
+          ${dayChi ? `<small class="c-chi">−${fmtShortK(dayChi)}</small>` : ''}
+        </button>`;
     }
     h += '</div></div>';
+
+    const dayList = calBase.filter(x => x.date === selectedDate);
+    h += `
+      <div class="c">
+        <div class="day-header">
+          <div>
+            <b>${fmtDateVi(selectedDate)}</b>
+            <div class="day-totals">
+              <span class="t-thu">Thu +${money(sum(dayList, 'thu'))}</span>
+              <span class="t-chi">Chi −${money(sum(dayList, 'chi'))}</span>
+            </div>
+          </div>
+          <button type="button" class="day-add-btn" id="add-day">+ Ghi ngày này</button>
+        </div>
+        ${dayList.map(item).join('') || '<div class="empty">Ngày này chưa có khoản thu chi nào.</div>'}
+      </div>`;
   }
 
   if (tab === 'stat') {
-    const bar = (a, v, max) => `
-      <div class="stat-row">
-        <div class="stat-head"><span>${a}</span><b>${money(v)}</b></div>
-        <div class="bar-bg"><div class="bar-fill" style="width:${max ? v / max * 100 : 0}%"></div></div>
-      </div>`;
-    const catsHtml = CATS.chi
-      .map(c => [c, sum(l.filter(x => x.cat === c), 'chi')])
+    const base = filterWho === 'all' ? l : l.filter(x => x.who === filterWho);
+    const total = sum(base, statType);
+    const catList = statType === 'chi' ? CATS.chi : CATS.thu;
+    const rows = catList
+      .map(c => [c, sum(base.filter(x => x.cat === c), statType)])
       .filter(x => x[1])
-      .sort((a, b) => b[1] - a[1])
-      .map(x => bar((ICONS[x[0]] || '') + ' ' + x[0], x[1], chi))
-      .join('');
+      .sort((a, b) => b[1] - a[1]);
 
-    h += `<div class="c"><div class="section-title">Chi theo danh mục</div>${catsHtml || '<div class="empty">Chưa có khoản chi nào trong tháng.</div>'}</div>`;
-
-    const ms = [-5, -4, -3, -2, -1, 0].map(k => shift(month, k));
-    const vs = ms.map(m => sum(inM(m), 'chi'));
-    h += `<div class="c"><div class="section-title">6 tháng gần đây</div>${ms.map((m, i) => bar('Tháng ' + m.slice(5), vs[i], Math.max(...vs))).join('')}</div>`;
+    let acc = 0;
+    const segs = rows.map(([, v], i) => {
+      const start = total ? (acc / total) * 100 : 0;
+      acc += v;
+      const end = total ? (acc / total) * 100 : 0;
+      return `${COLORS[i % COLORS.length]} ${start.toFixed(1)}% ${end.toFixed(1)}%`;
+    });
+    const grad = segs.length ? `conic-gradient(${segs.join(', ')})` : 'var(--bg)';
 
     h += `
+      <div class="seg">
+        <button type="button" data-st="chi" class="${statType === 'chi' ? 'on' : ''}">Báo cáo Chi</button>
+        <button type="button" data-st="thu" class="${statType === 'thu' ? 'on' : ''}">Báo cáo Thu</button>
+      </div>
+
+      <div class="c">
+        <div class="section-title">Tỷ trọng theo danh mục <span>${money(total)}</span></div>
+        ${rows.length ? `
+          <div class="donut-wrap">
+            <div class="donut" style="background:${grad}" data-pct="${statType === 'chi' ? 'Chi' : 'Thu'}"></div>
+            <div class="legend">
+              ${rows.map(([c, v], i) => {
+                const pct = total ? ((v / total) * 100).toFixed(1) : '0.0';
+                return `<div class="legend-row"><span><i class="legend-dot" style="background:${COLORS[i % COLORS.length]}"></i>${ICONS[c] || ''} ${esc(c)}</span><b>${pct}%</b></div>`;
+              }).join('')}
+            </div>
+          </div>` : '<div class="empty">Chưa có dữ liệu trong tháng này.</div>'}
+      </div>`;
+
+    const ms = [-5, -4, -3, -2, -1, 0].map(k => shift(month, k));
+    const vs = ms.map(m => sum(inM(m), statType));
+    const maxV = Math.max(...vs, 1);
+    h += `<div class="c"><div class="section-title">6 tháng gần đây</div>` +
+      ms.map((m, i) => `
+        <div class="stat-row">
+          <div class="stat-head"><span>Tháng ${m.slice(5)}</span><b>${money(vs[i])}</b></div>
+          <div class="bar-bg"><div class="bar-fill" style="width:${(vs[i] / maxV) * 100}%"></div></div>
+        </div>`).join('') + `</div>`;
+
+    const recs = loadRec();
+    h += `
+      <div class="c">
+        <div class="section-title">Khoản cố định hàng tháng <span>${recs.length} mục</span></div>
+        ${recs.length ? recs.map((r, idx) => `
+          <div class="rec-row">
+            <div>
+              <b>${esc(r.title)}</b>
+              <div class="tx-meta"><span>${r.type === 'thu' ? 'Thu' : 'Chi'} · ${esc(r.cat)} · ${esc(r.who)}</span></div>
+              <div class="tx-amt ${r.type}">${r.type === 'thu' ? '+' : '−'}${money(r.amount)}</div>
+            </div>
+            <div class="rec-actions">
+              <button type="button" class="mini-btn" data-apply="${idx}">Ghi tháng này</button>
+              <button type="button" class="mini-btn del" data-delrec="${idx}">Xóa</button>
+            </div>
+          </div>`).join('') : '<div class="empty">Chưa có khoản cố định nào (ví dụ: tiền nhà, điện nước, lương).</div>'}
+        <button type="button" class="p secondary" id="add-rec">+ Thêm khoản cố định</button>
+      </div>
+
+      <div class="c">
+        <div class="section-title">Giao diện & Xuất báo cáo</div>
+        <div class="theme-row">
+          ${[['pink', 'Hồng chuẩn'], ['rose', 'Hồng phấn'], ['berry', 'Mận hồng']].map(([k, t]) =>
+            `<button type="button" class="theme-btn ${prefs.theme === k ? 'on' : ''}" data-th="${k}">${t}</button>`
+          ).join('')}
+        </div>
+        <button type="button" class="p secondary" id="dark-btn">${prefs.dark ? 'Tắt chế độ tối' : 'Bật chế độ tối'}</button>
+        <button type="button" class="p secondary" id="print-btn">In / Lưu báo cáo PDF</button>
+      </div>
+
       <div class="c">
         <div class="section-title">Mã mời người kia</div>
         <div class="code-box">${house}</div>
@@ -239,18 +396,50 @@ function draw() {
   }
 
   app.innerHTML = h;
-  $('#prev').onclick = () => { month = shift(month, -1); draw(); };
-  $('#next').onclick = () => { month = shift(month, 1); draw(); };
+
+  $('#prev').onclick = () => { month = shift(month, -1); selectedDate = today().startsWith(month) ? today() : `${month}-01`; draw(); };
+  $('#next').onclick = () => { month = shift(month, 1); selectedDate = today().startsWith(month) ? today() : `${month}-01`; draw(); };
+  if ($('#q')) $('#q').oninput = e => { searchText = e.target.value; draw(); };
   app.querySelectorAll('.chip').forEach(c => c.onclick = () => { filterWho = c.dataset.w; draw(); });
-  app.querySelectorAll('[data-id]').forEach(r => r.onclick = () => {
-    edit = tx.find(x => x.id === r.dataset.id);
-    tab = 'add';
-    draw();
-  });
+  app.querySelectorAll('[data-date]').forEach(btn => btn.onclick = () => { selectedDate = btn.dataset.date; draw(); });
+  if ($('#add-day')) $('#add-day').onclick = () => { edit = null; presetDate = selectedDate; tab = 'add'; draw(); };
+  app.querySelectorAll('[data-id]').forEach(r => r.onclick = () => { edit = tx.find(x => x.id === r.dataset.id); tab = 'add'; draw(); });
   if ($('#bud')) $('#bud').onclick = () => {
     const v = prompt('Ngân sách chi mỗi tháng (đ)', budget);
     if (v !== null) run(() => F.updateDoc(F.doc(db, 'houses', house), { budget: +v.replace(/\D/g, '') }));
   };
+  app.querySelectorAll('[data-st]').forEach(b => b.onclick = () => { statType = b.dataset.st; draw(); });
+  app.querySelectorAll('[data-th]').forEach(b => b.onclick = () => { prefs.theme = b.dataset.th; applyPrefs(); draw(); });
+  if ($('#dark-btn')) $('#dark-btn').onclick = () => { prefs.dark = !prefs.dark; applyPrefs(); draw(); };
+  if ($('#print-btn')) $('#print-btn').onclick = () => window.print();
+
+  if ($('#add-rec')) $('#add-rec').onclick = () => {
+    const title = prompt('Tên khoản cố định (ví dụ: Tiền nhà)');
+    if (!title) return;
+    const amtRaw = prompt('Số tiền (đ)');
+    const amount = +(amtRaw || '').replace(/\D/g, '');
+    if (!amount) return alert('Số tiền chưa hợp lệ.');
+    const type = confirm('Bấm OK nếu là Khoản Chi, Cancel nếu là Khoản Thu') ? 'chi' : 'thu';
+    const cat = type === 'chi' ? 'Tiền nhà' : 'Lương';
+    const recs = loadRec();
+    recs.push({ title: title.trim(), amount, type, cat, who: 'Quỹ chung' });
+    saveRec(recs);
+    draw();
+  };
+  app.querySelectorAll('[data-apply]').forEach(b => b.onclick = () => {
+    const r = loadRec()[+b.dataset.apply];
+    if (!r) return;
+    const d = { type: r.type, amount: r.amount, cat: r.cat, who: r.who, date: `${month}-01`, note: r.title };
+    F.setDoc(F.doc(F.collection(db, 'houses', house, 'tx')), d).catch(e => alert(e.code));
+    alert('Đã ghi khoản cố định vào ngày 01/' + month.slice(5));
+  });
+  app.querySelectorAll('[data-delrec]').forEach(b => b.onclick = () => {
+    const recs = loadRec();
+    recs.splice(+b.dataset.delrec, 1);
+    saveRec(recs);
+    draw();
+  });
+
   if ($('#cp')) $('#cp').onclick = () => {
     navigator.clipboard?.writeText(house);
     $('#cp').textContent = '✓ Đã sao chép!';
@@ -260,13 +449,24 @@ function draw() {
 }
 
 function form() {
-  const x = edit || { type: 'chi', amount: '', cat: 'Ăn uống', who: me, date: today(), note: '' };
+  const x = edit || { type: 'chi', amount: '', cat: 'Ăn uống', who: me, date: presetDate || today(), note: '' };
   let curType = x.type;
-  let curCat = x.cat;
+  let curCat = CATS[curType].includes(x.cat) ? x.cat : CATS[curType][0];
+  let expr = x.amount ? String(x.amount) : '';
+
   const opt = (l, s) => l.map(o => `<option ${o === s ? 'selected' : ''}>${o}</option>`).join('');
   const renderCats = () => CATS[curType].map(c =>
     `<button type="button" class="cat-btn ${c === curCat ? 'on' : ''}" data-c="${c}"><span class="em">${ICONS[c] || '📝'}</span><span>${c}</span></button>`
   ).join('');
+
+  const evalExpr = raw => {
+    const clean = String(raw).replace(/[^0-9+\-*/().]/g, '');
+    if (!clean) return 0;
+    try {
+      const val = Function(`"use strict";return (${clean})`)();
+      return Number.isFinite(val) && val > 0 ? Math.round(val) : 0;
+    } catch { return 0; }
+  };
 
   app.innerHTML = `
     <h1 style="margin-bottom:14px">${edit ? 'Sửa khoản' : 'Ghi khoản mới'}</h1>
@@ -276,8 +476,14 @@ function form() {
         <button type="button" data-ty="thu" class="${curType === 'thu' ? 'on' : ''}">Khoản Thu</button>
       </div>
 
-      <label class="fl">Số tiền (đ)</label>
+      <label class="fl">Số tiền (đ) — hỗ trợ máy tính</label>
       <input class="amount-input" id="am" inputmode="numeric" placeholder="0" value="${x.amount ? x.amount.toLocaleString('vi-VN') : ''}">
+
+      <div class="calc-pad" id="calc">
+        ${['7','8','9','+','4','5','6','-','1','2','3','×','AC','0','Del','='].map(k =>
+          `<button type="button" class="calc-btn ${['+','-','×'].includes(k)?'op':(k==='='?'eq':'')}" data-k="${k}">${k}</button>`
+        ).join('')}
+      </div>
 
       <label class="fl">Danh mục</label>
       <div class="cat-grid" id="cat-grid">${renderCats()}</div>
@@ -311,20 +517,45 @@ function form() {
     bindCats();
   });
 
-  $('#am').oninput = e => {
+  const am = $('#am');
+  am.oninput = e => {
+    expr = e.target.value;
     const n = +e.target.value.replace(/\D/g, '');
     e.target.value = n ? n.toLocaleString('vi-VN') : '';
   };
 
+  app.querySelectorAll('#calc button').forEach(b => b.onclick = () => {
+    const k = b.dataset.k;
+    if (k === 'AC') { expr = ''; am.value = ''; return; }
+    if (k === 'Del') { expr = expr.slice(0, -1); am.value = expr; return; }
+    if (k === '=') {
+      const v = evalExpr(expr.replace(/×/g, '*'));
+      expr = v ? String(v) : '';
+      am.value = v ? v.toLocaleString('vi-VN') : '';
+      return;
+    }
+    if (/[0-9]/.test(k) && !/[+\-*/×]/.test(expr)) {
+      const n = +((expr.replace(/\D/g, '') || '') + k);
+      expr = String(n);
+      am.value = n.toLocaleString('vi-VN');
+      return;
+    }
+    expr = (expr || String(+am.value.replace(/\D/g, '') || '')) + (k === '×' ? '*' : k);
+    am.value = expr;
+  });
+
   const col = F.collection(db, 'houses', house, 'tx');
-  const done = () => { edit = null; tab = 'home'; draw(); };
+  const done = () => { edit = null; presetDate = null; tab = 'home'; draw(); };
 
   $('#save').onclick = () => {
-    const amount = +$('#am').value.replace(/\D/g, ''), date = $('#da').value;
+    const rawAm = am.value;
+    const amount = /[+\-*/×]/.test(rawAm) ? evalExpr(rawAm.replace(/×/g, '*')) : +rawAm.replace(/\D/g, '');
+    const date = $('#da').value;
     if (!amount || !date) return alert('Hãy nhập số tiền và ngày.');
     const d = { type: curType, amount, cat: curCat, who: $('#wh').value, date, note: $('#no').value.trim() };
     F.setDoc(edit ? F.doc(col, edit.id) : F.doc(col), d).catch(e => alert(e.code));
     month = date.slice(0, 7);
+    selectedDate = date;
     done();
   };
 
