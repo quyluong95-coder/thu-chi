@@ -5,34 +5,29 @@ const money = n => n.toLocaleString('vi-VN') + ' đ';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const today = () => new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
 
+const APP_NAME = 'Sổ Thu Chi HQ';
 const CATS = {
   chi: ['Ăn uống', 'Tiền nhà', 'Đi lại', 'Điện nước', 'Con cái', 'Sức khỏe', 'Mỹ phẩm', 'Mua sắm', 'Khác'],
   thu: ['Lương', 'Thưởng', 'Khác']
 };
 const ICONS = {
-  'Ăn uống': '🍜',
-  'Tiền nhà': '🏠',
-  'Nhà ở': '🏠',
-  'Đi lại': '🚗',
-  'Điện nước': '💡',
-  'Con cái': '👶',
-  'Sức khỏe': '💊',
-  'Mỹ phẩm': '💄',
-  'Mua sắm': '🛍️',
-  'Lương': '💰',
-  'Thưởng': '🎁',
-  'Khác': '📝'
+  'Ăn uống': '🍜', 'Tiền nhà': '🏠', 'Nhà ở': '🏠', 'Đi lại': '🚗',
+  'Điện nước': '💡', 'Con cái': '👶', 'Sức khỏe': '💊', 'Mỹ phẩm': '💄',
+  'Mua sắm': '🛍️', 'Lương': '💰', 'Thưởng': '🎁', 'Khác': '📝'
 };
-const COLORS = ['#C83E6D', '#F59E0B', '#10B981', '#3B82F6', '#8B5CF6', '#EC4899', '#14B8A6', '#F97316', '#64748B'];
+const THEMES = [
+  ['pink', 'Hồng', '#D93872'],
+  ['ocean', 'Xanh', '#1D6FD8'],
+  ['emerald', 'Ngọc', '#0F8A63'],
+  ['amber', 'Cam', '#C86D14'],
+  ['plum', 'Tím', '#7842C4']
+];
+const COLORS = ['#D93872', '#1D6FD8', '#0F8A63', '#C86D14', '#7842C4', '#EC4899', '#14B8A6', '#F59E0B', '#64748B'];
 
-const PREF_KEY = 'thu_chi_prefs_v1';
-const REC_KEY = 'thu_chi_recurring_v1';
-const loadPrefs = () => {
-  try { return JSON.parse(localStorage.getItem(PREF_KEY) || '{}'); } catch { return {}; }
-};
-const loadRec = () => {
-  try { return JSON.parse(localStorage.getItem(REC_KEY) || '[]'); } catch { return []; }
-};
+const PREF_KEY = 'so_thu_chi_hq_prefs_v1';
+const REC_KEY = 'so_thu_chi_hq_recurring_v1';
+const loadPrefs = () => { try { return JSON.parse(localStorage.getItem(PREF_KEY) || '{}'); } catch { return {}; } };
+const loadRec = () => { try { return JSON.parse(localStorage.getItem(REC_KEY) || '[]'); } catch { return []; } };
 const saveRec = list => localStorage.setItem(REC_KEY, JSON.stringify(list));
 
 let prefs = Object.assign({ theme: 'pink', dark: false }, loadPrefs());
@@ -55,7 +50,7 @@ const db = F.initializeFirestore(fb, { localCache: F.persistentLocalCache() });
 
 let uid, me, house, tx = [], tab = 'home', month = today().slice(0, 7), selectedDate = today();
 let edit = null, presetDate = null, unsub, unsubH, budget = 0;
-let filterWho = 'all', searchText = '', statType = 'chi', showCalc = true;
+let filterWho = 'all', searchText = '', statType = 'chi';
 
 const run = async f => { try { await f() } catch (e) { alert('Không thực hiện được: ' + (e.code || e.message)) } };
 
@@ -72,9 +67,9 @@ A.onAuthStateChanged(auth, u => run(async () => {
 function login() {
   app.innerHTML = `
     <div class="auth-header">
-      <img src="icon.png" alt="Thu chi nhà mình">
-      <h1>Thu chi nhà mình</h1>
-      <p class="subtitle">Sổ chi tiêu chung của hai vợ chồng</p>
+      <img src="icon.png" alt="${APP_NAME}">
+      <h1>${APP_NAME}</h1>
+      <p class="subtitle">Sổ chi tiêu chung — đồng bộ nhiều người</p>
     </div>
     <div class="c">
       <label class="fl">Email</label>
@@ -83,7 +78,8 @@ function login() {
       <input id="pw" type="password" placeholder="Từ 6 ký tự trở lên">
       <button class="p" id="in">Đăng nhập</button>
       <button class="p secondary" id="up">Tạo tài khoản mới</button>
-    </div>`;
+    </div>
+    <div class="app-footer">© 2026 Quy Luong · Sổ Thu Chi HQ</div>`;
   $('#in').onclick = () => run(() => A.signInWithEmailAndPassword(auth, $('#e').value, $('#pw').value));
   $('#up').onclick = () => run(() => A.createUserWithEmailAndPassword(auth, $('#e').value, $('#pw').value));
 }
@@ -91,19 +87,19 @@ function login() {
 function setup() {
   app.innerHTML = `
     <div class="auth-header">
-      <img src="icon.png" alt="Lập nhà mình">
-      <h1>Lập nhà mình</h1>
+      <img src="icon.png" alt="Lập sổ">
+      <h1>Lập sổ ${APP_NAME}</h1>
       <p class="subtitle">Chọn vai trò để bắt đầu ghi chép</p>
     </div>
     <div class="c">
       <label class="fl">Bạn là</label>
       <select id="n"><option>Vợ</option><option>Chồng</option></select>
-      <button class="p" id="new">Tạo nhà mới</button>
+      <button class="p" id="new">Tạo sổ mới</button>
     </div>
     <div class="c">
-      <label class="fl">Hoặc nhập mã người kia gửi</label>
-      <input id="code" placeholder="Dán mã nhà vào đây">
-      <button class="p secondary" id="join">Vào nhà</button>
+      <label class="fl">Hoặc nhập mã mời người kia gửi</label>
+      <input id="code" placeholder="Dán mã sổ vào đây">
+      <button class="p secondary" id="join">Vào sổ</button>
     </div>`;
   const save = async h => {
     house = h; me = $('#n').value;
@@ -193,10 +189,10 @@ function draw() {
   let h = `
     <div class="top-brand">
       <div class="brand-left">
-        <img src="icon.png" alt="Logo">
+        <img src="icon.png" alt="Logo ${APP_NAME}">
         <div style="min-width:0">
-          <div class="brand-title">Thu chi nhà mình</div>
-          <div class="brand-sub">Bạn là ${esc(me || 'Thành viên')} · Đồng bộ 2 vợ chồng</div>
+          <div class="brand-title">${APP_NAME}</div>
+          <div class="brand-sub">Bạn là ${esc(me || 'Thành viên')} · Đồng bộ realtime</div>
         </div>
       </div>
       <div class="sync-pill">Realtime</div>
@@ -377,10 +373,10 @@ function draw() {
       </div>
 
       <div class="c">
-        <div class="section-title">Giao diện & Xuất báo cáo</div>
-        <div class="theme-row">
-          ${[['pink', 'Hồng chuẩn'], ['rose', 'Hồng phấn'], ['berry', 'Mận hồng']].map(([k, t]) =>
-            `<button type="button" class="theme-btn ${prefs.theme === k ? 'on' : ''}" data-th="${k}">${t}</button>`
+        <div class="section-title">Bảng màu & Xuất báo cáo</div>
+        <div class="theme-grid">
+          ${THEMES.map(([k, t, hex]) =>
+            `<button type="button" class="theme-btn ${prefs.theme === k ? 'on' : ''}" data-th="${k}"><span class="theme-dot" style="background:${hex}"></span><span>${t}</span></button>`
           ).join('')}
         </div>
         <button type="button" class="p secondary" id="dark-btn">${prefs.dark ? 'Tắt chế độ tối' : 'Bật chế độ tối'}</button>
@@ -392,7 +388,13 @@ function draw() {
         <div class="code-box">${house}</div>
         <button class="p secondary" id="cp">Sao chép mã mời</button>
         <button class="p danger" id="out">Đăng xuất</button>
-      </div>`;
+      </div>
+      <div class="c about-card">
+        <div class="section-title">Giới thiệu</div>
+        <div><b>Sổ Thu Chi HQ</b> · Đồng bộ thời gian thực qua Firebase.</div>
+        <div>Hỗ trợ gia đình, cặp đôi & nhóm nhỏ quản lý thu chi.</div>
+      </div>
+      <div class="app-footer">© 2026 Quy Luong · quyluong95-coder</div>`;
   }
 
   app.innerHTML = h;
