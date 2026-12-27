@@ -1,10 +1,14 @@
-# Sổ Thu Chi HQ (v4)
+# Sổ Thu Chi HQ v5 (2 luồng VN - đ / Nhật - ¥)
 
-Bộ file đã cập nhật:
+Đủ 7 file để ghi đè lên v4:
 - index.html
-- app.js (đã thêm thẻ Giới thiệu + footer © 2026 Quy Luong · quyluong95-coder ở màn đăng nhập & cuối tab Thống kê)
+- app.js
 - config.js
 - manifest.json
 - firestore.rules
+- icon.png
+- HUONG_DAN.md
 
-Lưu ý: Môi trường chạy ở lượt này bị reset nên không còn file icon.png để tự gộp vào ZIP; bạn tải kèm file icon.png đã tạo ở lượt trước lên cùng thư mục repo.
+Lưu ý tương thích dữ liệu cũ:
+- Các giao dịch cũ không có trường `currency` sẽ tự hiểu là `VND` (Sổ VN).
+- Ngân sách lưu ở `houses/{house}.budgets.{VND|JPY}`.
