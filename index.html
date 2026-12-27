@@ -38,15 +38,9 @@
     .brand-title { font-size: 15px; font-weight: 800; line-height: 1.2; }
     .brand-sub { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .sync-pill { font-size: 11px; font-weight: 700; color: var(--thu); background: var(--thu-bg); padding: 5px 9px; border-radius: 999px; white-space: nowrap; }
-
     .ledger-switch { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
-    .ledger-btn {
-      border: 1.5px solid var(--border); background: var(--surface); color: var(--muted);
-      border-radius: 14px; padding: 10px 8px; font-size: 13px; font-weight: 800;
-      cursor: pointer; box-shadow: var(--shadow); transition: all .15s ease;
-    }
+    .ledger-btn { border: 1.5px solid var(--border); background: var(--surface); color: var(--muted); border-radius: 14px; padding: 10px 8px; font-size: 13px; font-weight: 800; cursor: pointer; box-shadow: var(--shadow); }
     .ledger-btn.on { background: var(--primary-grad); color: #fff; border-color: transparent; }
-
     .auth-header { text-align: center; margin: 28px 0 24px; }
     .auth-header img { width: 92px; height: 92px; border-radius: 24px; object-fit: cover; box-shadow: var(--shadow); margin-bottom: 12px; border: 1px solid var(--border); }
     h1 { font-size: 22px; margin: 0 0 6px; font-weight: 800; color: var(--text); }
@@ -126,9 +120,10 @@
     .seg button { border: 0; background: transparent; padding: 10px; border-radius: 10px; font-size: 14px; font-weight: 700; color: var(--muted); cursor: pointer; }
     .seg button.on { background: var(--surface); color: var(--primary); box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
     .cat-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
-    .cat-btn { border: 1.5px solid var(--border); background: var(--surface); border-radius: 13px; padding: 10px 4px; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; color: var(--text); cursor: pointer; }
+    .cat-btn { border: 1.5px solid var(--border); background: var(--surface); border-radius: 13px; padding: 10px 4px; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 11.5px; font-weight: 600; color: var(--text); cursor: pointer; min-height: 66px; justify-content: center; }
     .cat-btn span.em { font-size: 20px; }
     .cat-btn.on { border-color: var(--primary); background: var(--primary-light); color: var(--primary); }
+    .cat-btn.edit-cat { border-style: dashed; color: var(--primary); background: var(--bg); }
     label.fl { display: block; font-size: 12px; font-weight: 700; color: var(--muted); margin: 12px 0 6px; }
     input, select { width: 100%; padding: 13px 14px; border: 1.5px solid var(--border); border-radius: 13px; font-size: 15px; color: var(--text); background: var(--surface); outline: none; margin-bottom: 10px; appearance: none; -webkit-appearance: none; }
     input:focus, select:focus { border-color: var(--primary); }
@@ -150,6 +145,10 @@
     .rec-actions { display: flex; gap: 6px; }
     .mini-btn { border: 0; border-radius: 9px; padding: 6px 10px; font-size: 12px; font-weight: 700; background: var(--primary-light); color: var(--primary); cursor: pointer; }
     .mini-btn.del { background: var(--chi-bg); color: var(--warn); }
+    .cat-mgr-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 0; border-bottom: 1px solid var(--border); }
+    .cat-mgr-row:last-child { border-bottom: 0; }
+    .cat-mgr-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .cat-mgr-left b { font-size: 14px; }
     #nav { position: fixed; left: 0; right: 0; bottom: 0; background: var(--surface); border-top: 1px solid var(--border); display: grid; grid-template-columns: repeat(4, 1fr); padding: 8px 10px calc(10px + env(safe-area-inset-bottom)); z-index: 20; }
     #nav[hidden] { display: none; }
     #nav button { border: 0; background: transparent; color: var(--muted); font-size: 11px; font-weight: 600; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 4px 0; cursor: pointer; }

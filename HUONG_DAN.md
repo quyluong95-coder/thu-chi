@@ -1,4 +1,4 @@
-# Sổ Thu Chi HQ v5 (2 luồng VN - đ / Nhật - ¥)
+# Sổ Thu Chi HQ v5 (2 luồng VN/Nhật + Sửa/Thêm danh mục)
 
 Đủ 7 file để ghi đè lên v4:
 - index.html
@@ -9,6 +9,6 @@
 - icon.png
 - HUONG_DAN.md
 
-Lưu ý tương thích dữ liệu cũ:
-- Các giao dịch cũ không có trường `currency` sẽ tự hiểu là `VND` (Sổ VN).
-- Ngân sách lưu ở `houses/{house}.budgets.{VND|JPY}`.
+Tính năng mới:
+- Danh mục mặc định sát đời sống hơn + giữ Tiền nhà.
+- Có nút "+ Sửa/Thêm" ngay trong lưới danh mục: thêm mới, sửa tên & icon, xóa, khôi phục mặc định (lưu localStorage).
