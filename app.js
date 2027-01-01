@@ -6,7 +6,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};
 const today = () => new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
 
 const APP_NAME = 'Sổ Thu Chi HQ';
-const APP_VERSION = 'v1.0.0';
+const APP_VERSION = 'v1.0.1';
 const DEFAULT_CATS = {
   chi: [
     ['Ăn uống', '🍜'],
@@ -196,22 +196,6 @@ function ledgerTag(cur) {
   return cur === 'JPY' ? '🇯🇵 Nhật' : '🇻🇳 VN';
 }
 
-function openTxFromNotif(item) {
-  if (!item) return;
-  const targetCur = item.currency === 'JPY' ? 'JPY' : 'VND';
-  prefs.ledger = targetCur;
-  applyPrefs();
-  month = (item.date || today()).slice(0, 7);
-  selectedDate = item.date || today();
-  edit = tx.find(t => t.id === item.id) || item;
-  formType = edit.type || 'chi';
-  formCat = edit.cat || null;
-  managingCats = false;
-  tab = 'add';
-  notifModal.hidden = true;
-  draw();
-}
-
 const actor = x => x.updatedBy || x.createdBy;
 const actorName = x => x.updatedByName || x.createdByName || x.who || 'Người kia';
 const stamp = x => x.updatedAt || x.createdAt || 0;
@@ -232,7 +216,7 @@ function showToast(x) {
       </div>
       <div class="toast-msg">${esc(x.cat)}${x.note ? ' (' + esc(x.note) + ')' : ''} · <b>${money(x.amount, cur)}</b></div>
     </div>`;
-  el.onclick = () => { el.remove(); openTxFromNotif(x); };
+  el.onclick = () => el.remove();
   toastWrap.prepend(el);
   if (navigator.vibrate) try { navigator.vibrate(40); } catch {}
   setTimeout(() => { if (el.parentNode) el.remove(); }, 5500);
@@ -260,7 +244,7 @@ function openNotifModal() {
         const whoLabel = actorName(x);
         const act = actText(x);
         return `
-        <div class="notif-item ${unread ? 'unread' : ''}" data-nid="${x.id}">
+        <div class="notif-item ${unread ? 'unread' : ''}">
           <div class="tx-icon" style="width:38px;height:38px;font-size:18px">${catIcon(x.type || 'chi', x.cat)}</div>
           <div class="notif-info">
             <div class="notif-title">
@@ -272,23 +256,12 @@ function openNotifModal() {
           </div>
         </div>`;
       }).join('') : '<div class="empty">Chưa có thông báo mới nào từ người kia.</div>'}
-      ${list.length ? '<button type="button" class="p secondary" id="mark-read-btn">Đánh dấu đã đọc tất cả</button>' : ''}
     </div>`;
   notifModal.hidden = false;
   $('#close-notif').onclick = () => { notifModal.hidden = true; };
   notifModal.onclick = e => { if (e.target === notifModal) notifModal.hidden = true; };
-  notifModal.querySelectorAll('[data-nid]').forEach(row => {
-    row.onclick = () => {
-      const target = tx.find(t => t.id === row.dataset.nid);
-      saveSeen(Date.now());
-      openTxFromNotif(target);
-    };
-  });
-  if ($('#mark-read-btn')) $('#mark-read-btn').onclick = () => {
-    saveSeen(Date.now());
-    notifModal.hidden = true;
-    draw();
-  };
+  saveSeen(Date.now());
+  draw();
 }
 
 function start() {

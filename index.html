@@ -57,7 +57,7 @@
     .modal-bg { position: fixed; inset: 0; background: rgba(0,0,0,0.45); z-index: 50; display: flex; align-items: flex-end; justify-content: center; padding: 12px; }
     .modal-bg[hidden] { display: none; }
     .modal-card { width: 100%; max-width: 460px; max-height: 75vh; overflow-y: auto; background: var(--surface); border-radius: 20px; padding: 16px; border: 1px solid var(--border); box-shadow: 0 12px 32px rgba(0,0,0,0.3); }
-    .notif-item { display: flex; align-items: center; gap: 10px; padding: 10px 8px; border-radius: 12px; border-bottom: 1px solid var(--border); cursor: pointer; }
+    .notif-item { display: flex; align-items: center; gap: 10px; padding: 10px 8px; border-radius: 12px; border-bottom: 1px solid var(--border); }
     .notif-item:last-child { border-bottom: 0; }
     .notif-item.unread { background: var(--primary-light); }
     .notif-info { flex: 1; min-width: 0; }
@@ -203,6 +203,6 @@
   <div id="notif-modal" class="modal-bg" hidden></div>
   <main id="app"><div class="loading">Đang tải…</div></main>
   <nav id="nav" hidden></nav>
-  <script type="module" src="app.js?v=1.0.0"></script>
+  <script type="module" src="app.js?v=1.0.1"></script>
 </body>
 </html>
