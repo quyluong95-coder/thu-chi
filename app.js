@@ -233,7 +233,7 @@ function showToast(x) {
 function partnerNotifs() {
   return tx
     .filter(x => x.createdBy && x.createdBy !== uid)
-    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+    .sort((a, b) => (b.createdAt || b.updatedAt || 0) - (a.createdAt || a.updatedAt || 0))
     .slice(0, 30);
 }
 
@@ -292,10 +292,16 @@ function start() {
   });
   unsub = F.onSnapshot(F.collection(db, 'houses', house, 'tx'), s => {
     if (initialSnapDone) {
+      const seenEvt = window.__hqSeenEvt || (window.__hqSeenEvt = new Set());
       s.docChanges().forEach(ch => {
-        if (ch.type === 'added') {
+        if (ch.type === 'added' || ch.type === 'modified') {
           const d = { id: ch.doc.id, ...ch.doc.data() };
-          if (d.createdBy && d.createdBy !== uid) showToast(d);
+          const ts = d.updatedAt || d.createdAt || 0;
+          const key = `${ch.type}:${d.id}:${ts}`;
+          if (d.createdBy && d.createdBy !== uid && !seenEvt.has(key) && ts > loadSeen()) {
+            seenEvt.add(key);
+            showToast(d);
+          }
         }
       });
     }
@@ -549,11 +555,16 @@ function draw() {
           ${THEMES.map(([k, t, hex]) => `<button type="button" class="theme-btn ${!prefs.customColor && prefs.theme === k ? 'on' : ''}" data-th="${k}"><span class="theme-dot" style="background:${hex}"></span><span>${t}</span></button>`).join('')}
         </div>
         <div class="color-row">
-          <div><b style="font-size:13px">Tự chọn màu chủ đạo</b><div style="font-size:11.5px;color:var(--muted)">${prefs.customColor ? 'Đang dùng: ' + prefs.customColor : 'Chạm để kéo chỉnh màu'}</div></div>
+          <div><b style="font-size:13px">Tự chọn màu chủ đạo</b><div id="color-label" style="font-size:11.5px;color:var(--muted)">${prefs.customColor ? 'Đang dùng: ' + prefs.customColor : 'Chạm ô màu để chọn màu khác'}</div></div>
           <div style="display:flex;align-items:center;gap:6px">
-            <input type="color" id="color-picker" value="${prefs.customColor || '#D93872'}">
-            ${prefs.customColor ? '<button type="button" class="mini-btn del" id="reset-color">Đặt lại</button>' : ''}
+            <input type="color" id="color-picker" value="${prefs.customColor || '#D93872'}" aria-label="Tự chọn màu chủ đạo">
+            <button type="button" class="mini-btn del" id="reset-color">Đặt lại</button>
           </div>
+        </div>
+        <div class="theme-grid" style="grid-template-columns:repeat(6,1fr);margin-bottom:10px">
+          ${['#EC4899','#F43F5E','#0EA5E9','#14B8A6','#F59E0B','#6366F1'].map(hex =>
+            `<button type="button" class="theme-btn ${prefs.customColor && prefs.customColor.toLowerCase()===hex.toLowerCase() ? 'on' : ''}" data-hex="${hex}" style="padding:7px 2px"><span class="theme-dot" style="background:${hex}"></span><span style="font-size:9.5px">${hex}</span></button>`
+          ).join('')}
         </div>
         <button type="button" class="p secondary" id="dark-btn">${prefs.dark ? 'Tắt chế độ tối' : 'Bật chế độ tối'}</button>
         <button type="button" class="p secondary" id="print-btn">In / Lưu báo cáo PDF</button>
@@ -599,7 +610,17 @@ function draw() {
   };
   app.querySelectorAll('[data-st]').forEach(b => b.onclick = () => { statType = b.dataset.st; draw(); });
   app.querySelectorAll('[data-th]').forEach(b => b.onclick = () => { prefs.theme = b.dataset.th; prefs.customColor = ''; applyPrefs(); draw(); });
-  if ($('#color-picker')) $('#color-picker').oninput = e => { prefs.customColor = e.target.value; applyPrefs(); draw(); };
+  const onPickColor = val => {
+    prefs.customColor = val;
+    applyPrefs();
+    const lbl = $('#color-label');
+    if (lbl) lbl.textContent = 'Đang dùng: ' + val;
+  };
+  if ($('#color-picker')) {
+    $('#color-picker').addEventListener('input', e => onPickColor(e.target.value));
+    $('#color-picker').addEventListener('change', e => { onPickColor(e.target.value); draw(); });
+  }
+  app.querySelectorAll('[data-hex]').forEach(b => b.onclick = () => { onPickColor(b.dataset.hex); draw(); });
   if ($('#reset-color')) $('#reset-color').onclick = () => { prefs.customColor = ''; applyPrefs(); draw(); };
   if ($('#dark-btn')) $('#dark-btn').onclick = () => { prefs.dark = !prefs.dark; applyPrefs(); draw(); };
   if ($('#print-btn')) $('#print-btn').onclick = () => window.print();
@@ -794,7 +815,8 @@ function form() {
       note: $('#no').value.trim(),
       createdBy: edit?.createdBy || uid,
       createdByName: edit?.createdByName || me,
-      createdAt: edit?.createdAt || Date.now()
+      createdAt: edit?.createdAt || Date.now(),
+      updatedAt: Date.now()
     };
     F.setDoc(edit ? F.doc(col, edit.id) : F.doc(col), d).catch(e => alert(e.code));
     month = date.slice(0, 7); selectedDate = date; done();
