@@ -555,16 +555,20 @@ function draw() {
           ${THEMES.map(([k, t, hex]) => `<button type="button" class="theme-btn ${!prefs.customColor && prefs.theme === k ? 'on' : ''}" data-th="${k}"><span class="theme-dot" style="background:${hex}"></span><span>${t}</span></button>`).join('')}
         </div>
         <div class="color-row">
-          <div><b style="font-size:13px">Tự chọn màu chủ đạo</b><div id="color-label" style="font-size:11.5px;color:var(--muted)">${prefs.customColor ? 'Đang dùng: ' + prefs.customColor : 'Chạm ô màu để chọn màu khác'}</div></div>
-          <div style="display:flex;align-items:center;gap:6px">
-            <input type="color" id="color-picker" value="${prefs.customColor || '#D93872'}" aria-label="Tự chọn màu chủ đạo">
+          <div><b style="font-size:13.5px">Tự chọn màu chủ đạo</b><div id="color-label" style="font-size:11.5px;color:var(--muted)">${prefs.customColor ? 'Đang dùng: ' + prefs.customColor : 'Chạm ô màu để mở bảng chọn'}</div></div>
+          <div class="color-picker-wrap">
+            <label class="color-swatch-box" id="color-box" style="background:${prefs.customColor || 'var(--primary)'}" title="Chọn màu">
+              <span class="color-swatch-ic">🎨</span>
+              <input type="color" id="color-picker" value="${prefs.customColor || '#D93872'}" aria-label="Tự chọn màu chủ đạo">
+            </label>
             <button type="button" class="mini-btn del" id="reset-color">Đặt lại</button>
           </div>
         </div>
-        <div class="theme-grid" style="grid-template-columns:repeat(6,1fr);margin-bottom:10px">
-          ${['#EC4899','#F43F5E','#0EA5E9','#14B8A6','#F59E0B','#6366F1'].map(hex =>
-            `<button type="button" class="theme-btn ${prefs.customColor && prefs.customColor.toLowerCase()===hex.toLowerCase() ? 'on' : ''}" data-hex="${hex}" style="padding:7px 2px"><span class="theme-dot" style="background:${hex}"></span><span style="font-size:9.5px">${hex}</span></button>`
-          ).join('')}
+        <div class="swatch-strip">
+          ${['#EC4899','#F43F5E','#0EA5E9','#14B8A6','#F59E0B','#6366F1'].map(hex => {
+            const on = prefs.customColor && prefs.customColor.toLowerCase() === hex.toLowerCase();
+            return `<button type="button" class="swatch-chip ${on ? 'on' : ''}" data-hex="${hex}"><span class="dot" style="background:${hex}"></span><span class="hex">${hex}</span></button>`;
+          }).join('')}
         </div>
         <button type="button" class="p secondary" id="dark-btn">${prefs.dark ? 'Tắt chế độ tối' : 'Bật chế độ tối'}</button>
         <button type="button" class="p secondary" id="print-btn">In / Lưu báo cáo PDF</button>
@@ -610,18 +614,27 @@ function draw() {
   };
   app.querySelectorAll('[data-st]').forEach(b => b.onclick = () => { statType = b.dataset.st; draw(); });
   app.querySelectorAll('[data-th]').forEach(b => b.onclick = () => { prefs.theme = b.dataset.th; prefs.customColor = ''; applyPrefs(); draw(); });
+  const syncColorUi = val => {
+    const lbl = $('#color-label');
+    const box = $('#color-box');
+    if (lbl) lbl.textContent = val ? 'Đang dùng: ' + val : 'Chạm ô màu để mở bảng chọn';
+    if (box) box.style.background = val || 'var(--primary)';
+    app.querySelectorAll('[data-hex]').forEach(btn => {
+      btn.classList.toggle('on', Boolean(val) && btn.dataset.hex.toLowerCase() === val.toLowerCase());
+    });
+  };
   const onPickColor = val => {
+    prefs.theme = 'custom';
     prefs.customColor = val;
     applyPrefs();
-    const lbl = $('#color-label');
-    if (lbl) lbl.textContent = 'Đang dùng: ' + val;
+    syncColorUi(val);
   };
   if ($('#color-picker')) {
     $('#color-picker').addEventListener('input', e => onPickColor(e.target.value));
     $('#color-picker').addEventListener('change', e => { onPickColor(e.target.value); draw(); });
   }
   app.querySelectorAll('[data-hex]').forEach(b => b.onclick = () => { onPickColor(b.dataset.hex); draw(); });
-  if ($('#reset-color')) $('#reset-color').onclick = () => { prefs.customColor = ''; applyPrefs(); draw(); };
+  if ($('#reset-color')) $('#reset-color').onclick = () => { prefs.customColor = ''; prefs.theme = 'pink'; applyPrefs(); draw(); };
   if ($('#dark-btn')) $('#dark-btn').onclick = () => { prefs.dark = !prefs.dark; applyPrefs(); draw(); };
   if ($('#print-btn')) $('#print-btn').onclick = () => window.print();
 
