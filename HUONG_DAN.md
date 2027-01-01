@@ -1,14 +1,15 @@
-# Sổ Thu Chi HQ v5 (2 luồng VN/Nhật + Sửa/Thêm danh mục)
+# Sổ Thu Chi HQ v6 (2 luồng VN/Nhật + Thông báo trong app + Tự chỉnh màu)
 
-Đủ 7 file để ghi đè lên v4:
+Gồm 6 file (KHÔNG bao gồm icon.png theo yêu cầu — giữ nguyên file icon.png sẵn có trên repo):
 - index.html
 - app.js
 - config.js
 - manifest.json
 - firestore.rules
-- icon.png
 - HUONG_DAN.md
 
-Tính năng mới:
-- Danh mục mặc định sát đời sống hơn + giữ Tiền nhà.
-- Có nút "+ Sửa/Thêm" ngay trong lưới danh mục: thêm mới, sửa tên & icon, xóa, khôi phục mặc định (lưu localStorage).
+Thay đổi chính ở v6:
+1. Danh mục Chi mặc định: bỏ "Tiền nhà", đổi "Tiền điện" thành "Tiền điện, Internet" (tổng 11 mục + nút "+ Sửa/Thêm").
+2. Sửa lỗi không chuyển được sang "Danh mục Thu" khi bấm "+ Sửa/Thêm".
+3. Thông báo trong app (chuông 🔔 + đếm chưa đọc + toast realtime): hiển thị rõ người ghi & nhãn luồng (🇻🇳 VN / 🇯🇵 Nhật); bấm vào toast hoặc mục trong chuông sẽ tự chuyển đúng luồng và mở khoản đó để kiểm tra.
+4. Thêm ô tự kéo chỉnh màu chủ đạo (<input type="color">) cạnh 5 bảng màu cơ bản + Dark Mode.

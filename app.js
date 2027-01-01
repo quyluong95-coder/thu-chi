@@ -1,6 +1,7 @@
 import cfg from './config.js';
 const V = 'https://www.gstatic.com/firebasejs/10.12.2/firebase-';
 const $ = s => document.querySelector(s), app = $('#app'), nav = $('#nav');
+const toastWrap = $('#toast-wrap'), notifModal = $('#notif-modal');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const today = () => new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
 
@@ -11,8 +12,7 @@ const DEFAULT_CATS = {
     ['Ăn vặt', '🍔'],
     ['Đi lại', '🚆'],
     ['Xăng', '⛽'],
-    ['Tiền điện', '💡'],
-    ['Tiền nhà', '🏠'],
+    ['Tiền điện, Internet', '💡'],
     ['Chi phí sinh hoạt', '🧾'],
     ['Mua sắm', '🛍️'],
     ['Phí liên lạc', '📱'],
@@ -35,13 +35,16 @@ const THEMES = [
 ];
 const COLORS = ['#D93872', '#1D6FD8', '#0F8A63', '#C86D14', '#7842C4', '#EC4899', '#14B8A6', '#F59E0B', '#64748B'];
 
-const PREF_KEY = 'so_thu_chi_hq_prefs_v2';
+const PREF_KEY = 'so_thu_chi_hq_prefs_v3';
 const REC_KEY = 'so_thu_chi_hq_recurring_v2';
-const CAT_KEY = 'so_thu_chi_hq_cats_v1';
+const CAT_KEY = 'so_thu_chi_hq_cats_v2';
+const SEEN_KEY = 'so_thu_chi_hq_last_seen_v1';
 
 const loadPrefs = () => { try { return JSON.parse(localStorage.getItem(PREF_KEY) || '{}'); } catch { return {}; } };
 const loadRec = () => { try { return JSON.parse(localStorage.getItem(REC_KEY) || '[]'); } catch { return []; } };
 const saveRec = list => localStorage.setItem(REC_KEY, JSON.stringify(list));
+const loadSeen = () => +(localStorage.getItem(SEEN_KEY) || '0');
+const saveSeen = ts => localStorage.setItem(SEEN_KEY, String(ts));
 
 const loadCats = () => {
   try {
@@ -61,10 +64,41 @@ const catIcon = (ty, name) => {
   return other ? other[1] : '📝';
 };
 
-let prefs = Object.assign({ theme: 'pink', dark: false, ledger: 'VND' }, loadPrefs());
+// Tự tính màu từ hex cho Color Picker
+function hexToRgb(hex) {
+  const h = (hex || '#D93872').replace('#', '');
+  const num = parseInt(h.length === 3 ? h.split('').map(c => c + c).join('') : h, 16);
+  return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
+}
+function shadeHex(hex, amt) {
+  const [r, g, b] = hexToRgb(hex);
+  const c = v => Math.max(0, Math.min(255, Math.round(v)));
+  return '#' + [c(r + amt), c(g + amt), c(b + amt)].map(x => x.toString(16).padStart(2, '0')).join('');
+}
+
+let prefs = Object.assign({ theme: 'pink', customColor: '', dark: false, ledger: 'VND' }, loadPrefs());
 const applyPrefs = () => {
   document.body.dataset.theme = prefs.theme || 'pink';
   document.body.dataset.dark = prefs.dark ? '1' : '0';
+  const root = document.documentElement.style;
+  if (prefs.customColor) {
+    const hex = prefs.customColor;
+    const [r, g, b] = hexToRgb(hex);
+    const darker = shadeHex(hex, -36);
+    const lighter = shadeHex(hex, 28);
+    root.setProperty('--primary', hex);
+    root.setProperty('--primary-grad', `linear-gradient(135deg, ${lighter} 0%, ${darker} 100%)`);
+    root.setProperty('--primary-light', prefs.dark ? `rgba(${r},${g},${b},0.24)` : `rgba(${r},${g},${b},0.14)`);
+    if (!prefs.dark) {
+      root.setProperty('--border', `rgba(${r},${g},${b},0.22)`);
+      root.setProperty('--bg', `rgba(${r},${g},${b},0.06)`);
+    } else {
+      root.removeProperty('--border');
+      root.removeProperty('--bg');
+    }
+  } else {
+    ['--primary', '--primary-grad', '--primary-light', '--border', '--bg'].forEach(p => root.removeProperty(p));
+  }
   localStorage.setItem(PREF_KEY, JSON.stringify(prefs));
 };
 applyPrefs();
@@ -85,12 +119,14 @@ const db = F.initializeFirestore(fb, { localCache: F.persistentLocalCache() });
 
 let uid, me, house, tx = [], tab = 'home', month = today().slice(0, 7), selectedDate = today();
 let edit = null, presetDate = null, unsub, unsubH, budgets = { VND: 0, JPY: 0 };
-let filterWho = 'all', searchText = '', statType = 'chi', managingCats = false;
+let filterWho = 'all', searchText = '', statType = 'chi';
+let managingCats = false, formType = 'chi', catMgrType = 'chi', formCat = null;
+let initialSnapDone = false;
 
 const run = async f => { try { await f() } catch (e) { alert('Không thực hiện được: ' + (e.code || e.message)) } };
 
 A.onAuthStateChanged(auth, u => run(async () => {
-  unsub?.(); unsubH?.(); nav.hidden = true; tx = [];
+  unsub?.(); unsubH?.(); nav.hidden = true; tx = []; initialSnapDone = false;
   if (!u) return login();
   uid = u.uid;
   const s = await F.getDoc(F.doc(db, 'users', uid));
@@ -153,6 +189,100 @@ function setup() {
   });
 }
 
+function ledgerTag(cur) {
+  return cur === 'JPY' ? '🇯🇵 Nhật' : '🇻🇳 VN';
+}
+
+function openTxFromNotif(item) {
+  if (!item) return;
+  const targetCur = item.currency === 'JPY' ? 'JPY' : 'VND';
+  prefs.ledger = targetCur;
+  applyPrefs();
+  month = (item.date || today()).slice(0, 7);
+  selectedDate = item.date || today();
+  edit = tx.find(t => t.id === item.id) || item;
+  formType = edit.type || 'chi';
+  formCat = edit.cat || null;
+  managingCats = false;
+  tab = 'add';
+  notifModal.hidden = true;
+  draw();
+}
+
+function showToast(x) {
+  const cur = x.currency === 'JPY' ? 'JPY' : 'VND';
+  const el = document.createElement('div');
+  el.className = 'toast';
+  const whoLabel = x.createdByName || x.who || 'Người kia';
+  const act = x.type === 'thu' ? 'vừa thu' : 'vừa chi';
+  el.innerHTML = `
+    <div class="toast-ic">${catIcon(x.type || 'chi', x.cat)}</div>
+    <div class="toast-body">
+      <div class="toast-top">
+        <span class="toast-tag">${ledgerTag(cur)}</span>
+        <span>${esc(whoLabel)} ${act}</span>
+      </div>
+      <div class="toast-msg">${esc(x.cat)}${x.note ? ' (' + esc(x.note) + ')' : ''} · <b>${money(x.amount, cur)}</b></div>
+    </div>`;
+  el.onclick = () => { el.remove(); openTxFromNotif(x); };
+  toastWrap.prepend(el);
+  if (navigator.vibrate) try { navigator.vibrate(40); } catch {}
+  setTimeout(() => { if (el.parentNode) el.remove(); }, 5500);
+}
+
+function partnerNotifs() {
+  return tx
+    .filter(x => x.createdBy && x.createdBy !== uid)
+    .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
+    .slice(0, 30);
+}
+
+function openNotifModal() {
+  const lastSeen = loadSeen();
+  const list = partnerNotifs();
+  notifModal.innerHTML = `
+    <div class="modal-card">
+      <div class="section-title" style="margin-bottom:10px">
+        🔔 Hoạt động mới từ người kia
+        <button type="button" class="mini-btn" id="close-notif">Đóng</button>
+      </div>
+      ${list.length ? list.map(x => {
+        const cur = x.currency === 'JPY' ? 'JPY' : 'VND';
+        const unread = (x.createdAt || 0) > lastSeen;
+        const whoLabel = x.createdByName || x.who || 'Người kia';
+        const act = x.type === 'thu' ? 'vừa thu' : 'vừa chi';
+        return `
+        <div class="notif-item ${unread ? 'unread' : ''}" data-nid="${x.id}">
+          <div class="tx-icon" style="width:38px;height:38px;font-size:18px">${catIcon(x.type || 'chi', x.cat)}</div>
+          <div class="notif-info">
+            <div class="notif-title">
+              <span class="toast-tag">${ledgerTag(cur)}</span>
+              <span>${esc(whoLabel)} ${act}</span>
+              <span class="tx-amt ${x.type}" style="margin-left:auto;font-size:13px">${x.type === 'thu' ? '+' : '−'}${money(x.amount, cur)}</span>
+            </div>
+            <div class="notif-sub">${esc(x.cat)}${x.note ? ' · ' + esc(x.note) : ''} · ${x.date.slice(8)}/${x.date.slice(5, 7)}</div>
+          </div>
+        </div>`;
+      }).join('') : '<div class="empty">Chưa có thông báo mới nào từ người kia.</div>'}
+      ${list.length ? '<button type="button" class="p secondary" id="mark-read-btn">Đánh dấu đã đọc tất cả</button>' : ''}
+    </div>`;
+  notifModal.hidden = false;
+  $('#close-notif').onclick = () => { notifModal.hidden = true; };
+  notifModal.onclick = e => { if (e.target === notifModal) notifModal.hidden = true; };
+  notifModal.querySelectorAll('[data-nid]').forEach(row => {
+    row.onclick = () => {
+      const target = tx.find(t => t.id === row.dataset.nid);
+      saveSeen(Date.now());
+      openTxFromNotif(target);
+    };
+  });
+  if ($('#mark-read-btn')) $('#mark-read-btn').onclick = () => {
+    saveSeen(Date.now());
+    notifModal.hidden = true;
+    draw();
+  };
+}
+
 function start() {
   nav.hidden = false;
   unsubH = F.onSnapshot(F.doc(db, 'houses', house), s => {
@@ -161,7 +291,16 @@ function start() {
     if (tab !== 'add') draw();
   });
   unsub = F.onSnapshot(F.collection(db, 'houses', house, 'tx'), s => {
+    if (initialSnapDone) {
+      s.docChanges().forEach(ch => {
+        if (ch.type === 'added') {
+          const d = { id: ch.doc.id, ...ch.doc.data() };
+          if (d.createdBy && d.createdBy !== uid) showToast(d);
+        }
+      });
+    }
     tx = s.docs.map(d => ({ id: d.id, ...d.data() })).sort((a, b) => b.date.localeCompare(a.date));
+    initialSnapDone = true;
     if (tab !== 'add') draw();
   }, e => alert(e.code));
 }
@@ -213,7 +352,11 @@ function draw() {
   nav.innerHTML = tabs.map(([k, ic, t]) =>
     `<button data-t="${k}" class="${k === tab ? 'on' : ''}"><span class="ic">${ic}</span><span>${t}</span></button>`
   ).join('');
-  nav.querySelectorAll('button').forEach(b => b.onclick = () => { tab = b.dataset.t; edit = null; presetDate = null; managingCats = false; draw(); });
+  nav.querySelectorAll('button').forEach(b => b.onclick = () => {
+    tab = b.dataset.t;
+    if (tab === 'add') { edit = null; presetDate = null; managingCats = false; formType = 'chi'; formCat = catList('chi')[0] || 'Ăn uống'; }
+    draw();
+  });
 
   if (tab === 'add') return form();
 
@@ -227,6 +370,9 @@ function draw() {
     ? byWho.filter(x => (x.note || '').toLowerCase().includes(q) || (x.cat || '').toLowerCase().includes(q) || (x.who || '').toLowerCase().includes(q))
     : byWho;
 
+  const lastSeen = loadSeen();
+  const unreadCount = partnerNotifs().filter(x => (x.createdAt || 0) > lastSeen).length;
+
   let h = `
     <div class="top-brand">
       <div class="brand-left">
@@ -236,7 +382,10 @@ function draw() {
           <div class="brand-sub">Bạn là ${esc(me || 'Thành viên')} · ${cur === 'JPY' ? 'Sổ Nhật (¥)' : 'Sổ VN (đ)'}</div>
         </div>
       </div>
-      <div class="sync-pill">Realtime</div>
+      <div class="brand-right">
+        <div class="sync-pill">Realtime</div>
+        <button type="button" class="bell-btn" id="bell-btn" aria-label="Thông báo">🔔${unreadCount ? `<span class="bell-badge">${unreadCount > 9 ? '9+' : unreadCount}</span>` : ''}</button>
+      </div>
     </div>
 
     <div class="ledger-switch">
@@ -397,7 +546,14 @@ function draw() {
       <div class="c">
         <div class="section-title">Bảng màu & Xuất báo cáo</div>
         <div class="theme-grid">
-          ${THEMES.map(([k, t, hex]) => `<button type="button" class="theme-btn ${prefs.theme === k ? 'on' : ''}" data-th="${k}"><span class="theme-dot" style="background:${hex}"></span><span>${t}</span></button>`).join('')}
+          ${THEMES.map(([k, t, hex]) => `<button type="button" class="theme-btn ${!prefs.customColor && prefs.theme === k ? 'on' : ''}" data-th="${k}"><span class="theme-dot" style="background:${hex}"></span><span>${t}</span></button>`).join('')}
+        </div>
+        <div class="color-row">
+          <div><b style="font-size:13px">Tự chọn màu chủ đạo</b><div style="font-size:11.5px;color:var(--muted)">${prefs.customColor ? 'Đang dùng: ' + prefs.customColor : 'Chạm để kéo chỉnh màu'}</div></div>
+          <div style="display:flex;align-items:center;gap:6px">
+            <input type="color" id="color-picker" value="${prefs.customColor || '#D93872'}">
+            ${prefs.customColor ? '<button type="button" class="mini-btn del" id="reset-color">Đặt lại</button>' : ''}
+          </div>
         </div>
         <button type="button" class="p secondary" id="dark-btn">${prefs.dark ? 'Tắt chế độ tối' : 'Bật chế độ tối'}</button>
         <button type="button" class="p secondary" id="print-btn">In / Lưu báo cáo PDF</button>
@@ -411,22 +567,29 @@ function draw() {
       </div>
       <div class="c about-card">
         <div class="section-title">Giới thiệu</div>
-        <div><b>Sổ Thu Chi HQ</b> · 2 luồng độc lập VN (đ) & Nhật (¥) qua Firebase.</div>
-        <div>Tùy biến danh mục thu/chi trực tiếp trên app.</div>
+        <div><b>Sổ Thu Chi HQ v6</b> · 2 luồng VN (đ) & Nhật (¥) + thông báo trong app.</div>
+        <div>Tự chỉnh danh mục thu/chi & kéo chỉnh màu chủ đạo.</div>
       </div>
       <div class="app-footer">© 2026 Quy Luong · quyluong95-coder</div>`;
   }
 
   app.innerHTML = h;
 
+  if ($('#bell-btn')) $('#bell-btn').onclick = openNotifModal;
   app.querySelectorAll('.ledger-btn').forEach(b => b.onclick = () => { prefs.ledger = b.dataset.led; applyPrefs(); draw(); });
   $('#prev').onclick = () => { month = shift(month, -1); selectedDate = today().startsWith(month) ? today() : `${month}-01`; draw(); };
   $('#next').onclick = () => { month = shift(month, 1); selectedDate = today().startsWith(month) ? today() : `${month}-01`; draw(); };
   if ($('#q')) $('#q').oninput = e => { searchText = e.target.value; draw(); };
   app.querySelectorAll('.chip').forEach(c => c.onclick = () => { filterWho = c.dataset.w; draw(); });
   app.querySelectorAll('[data-date]').forEach(btn => btn.onclick = () => { selectedDate = btn.dataset.date; draw(); });
-  if ($('#add-day')) $('#add-day').onclick = () => { edit = null; presetDate = selectedDate; tab = 'add'; draw(); };
-  app.querySelectorAll('[data-id]').forEach(r => r.onclick = () => { edit = tx.find(x => x.id === r.dataset.id); tab = 'add'; draw(); });
+  if ($('#add-day')) $('#add-day').onclick = () => { edit = null; presetDate = selectedDate; managingCats = false; formType = 'chi'; formCat = catList('chi')[0] || 'Ăn uống'; tab = 'add'; draw(); };
+  app.querySelectorAll('[data-id]').forEach(r => r.onclick = () => {
+    edit = tx.find(x => x.id === r.dataset.id);
+    if (edit) { formType = edit.type || 'chi'; formCat = edit.cat || null; }
+    managingCats = false;
+    tab = 'add';
+    draw();
+  });
   if ($('#bud')) $('#bud').onclick = () => {
     const v = prompt(`Ngân sách ${cur} mỗi tháng`, budget);
     if (v !== null) {
@@ -435,7 +598,9 @@ function draw() {
     }
   };
   app.querySelectorAll('[data-st]').forEach(b => b.onclick = () => { statType = b.dataset.st; draw(); });
-  app.querySelectorAll('[data-th]').forEach(b => b.onclick = () => { prefs.theme = b.dataset.th; applyPrefs(); draw(); });
+  app.querySelectorAll('[data-th]').forEach(b => b.onclick = () => { prefs.theme = b.dataset.th; prefs.customColor = ''; applyPrefs(); draw(); });
+  if ($('#color-picker')) $('#color-picker').oninput = e => { prefs.customColor = e.target.value; applyPrefs(); draw(); };
+  if ($('#reset-color')) $('#reset-color').onclick = () => { prefs.customColor = ''; applyPrefs(); draw(); };
   if ($('#dark-btn')) $('#dark-btn').onclick = () => { prefs.dark = !prefs.dark; applyPrefs(); draw(); };
   if ($('#print-btn')) $('#print-btn').onclick = () => window.print();
 
@@ -452,7 +617,7 @@ function draw() {
   app.querySelectorAll('[data-apply]').forEach(b => b.onclick = () => {
     const r = loadRec().find(x => x.title === b.dataset.apply && (x.currency || 'VND') === cur);
     if (!r) return;
-    const d = { type: r.type, amount: r.amount, cat: r.cat, who: r.who, currency: cur, date: `${month}-01`, note: r.title };
+    const d = { type: r.type, amount: r.amount, cat: r.cat, who: r.who, currency: cur, date: `${month}-01`, note: r.title, createdBy: uid, createdByName: me, createdAt: Date.now() };
     F.setDoc(F.doc(F.collection(db, 'houses', house, 'tx')), d).catch(e => alert(e.code));
     alert('Đã ghi khoản cố định vào ngày 01/' + month.slice(5));
   });
@@ -466,14 +631,15 @@ function draw() {
 
 function form() {
   const cur = curLedger();
-  const x = edit || { type: 'chi', amount: '', cat: catList('chi')[0] || 'Ăn uống', who: me, currency: cur, date: presetDate || today(), note: '' };
-  let curType = x.type;
-  let curCat = catList(curType).includes(x.cat) ? x.cat : (catList(curType)[0] || 'Khác');
+  const x = edit || { type: formType, amount: '', cat: formCat || catList(formType)[0] || 'Ăn uống', who: me, currency: cur, date: presetDate || today(), note: '' };
+  if (!formCat || !catList(formType).includes(formCat)) {
+    formCat = catList(formType).includes(x.cat) ? x.cat : (catList(formType)[0] || 'Khác');
+  }
   let expr = x.amount ? String(x.amount) : '';
 
   const opt = (l, s) => l.map(o => `<option ${o === s ? 'selected' : ''}>${o}</option>`).join('');
-  const renderCats = () => (cats[curType] || []).map(([name, em]) =>
-    `<button type="button" class="cat-btn ${name === curCat ? 'on' : ''}" data-c="${esc(name)}"><span class="em">${esc(em)}</span><span>${esc(name)}</span></button>`
+  const renderCats = () => (cats[formType] || []).map(([name, em]) =>
+    `<button type="button" class="cat-btn ${name === formCat ? 'on' : ''}" data-c="${esc(name)}"><span class="em">${esc(em)}</span><span>${esc(name)}</span></button>`
   ).join('') + `<button type="button" class="cat-btn edit-cat" id="open-cat-mgr"><span class="em">＋</span><span>Sửa/Thêm</span></button>`;
 
   const evalExpr = raw => {
@@ -483,13 +649,13 @@ function form() {
   };
 
   if (managingCats) {
-    const list = cats[curType] || [];
+    const list = cats[catMgrType] || [];
     app.innerHTML = `
-      <h1 style="margin-bottom:14px">Sửa / Thêm danh mục (${curType === 'chi' ? 'Chi' : 'Thu'})</h1>
+      <h1 style="margin-bottom:14px">Sửa / Thêm danh mục (${catMgrType === 'chi' ? 'Chi' : 'Thu'})</h1>
       <div class="c">
         <div class="seg">
-          <button type="button" data-mty="chi" class="${curType === 'chi' ? 'on' : ''}">Danh mục Chi</button>
-          <button type="button" data-mty="thu" class="${curType === 'thu' ? 'on' : ''}">Danh mục Thu</button>
+          <button type="button" data-mty="chi" class="${catMgrType === 'chi' ? 'on' : ''}">Danh mục Chi</button>
+          <button type="button" data-mty="thu" class="${catMgrType === 'thu' ? 'on' : ''}">Danh mục Thu</button>
         </div>
         <button type="button" class="p" id="add-cat-btn">+ Thêm mục mới</button>
         <div style="margin-top:12px">
@@ -509,40 +675,48 @@ function form() {
         <button type="button" class="p" id="done-cat-btn">Xong & quay lại ghi</button>
       </div>`;
 
-    app.querySelectorAll('[data-mty]').forEach(b => b.onclick = () => { curType = b.dataset.mty; curCat = catList(curType)[0] || 'Khác'; form(); });
+    app.querySelectorAll('[data-mty]').forEach(b => b.onclick = () => {
+      catMgrType = b.dataset.mty;
+      form();
+    });
     $('#add-cat-btn').onclick = () => {
-      const name = prompt('Tên danh mục mới (ví dụ: Ga/Internet, Gym...)');
+      const name = prompt(`Tên danh mục ${catMgrType === 'chi' ? 'Chi' : 'Thu'} mới`);
       if (!name || !name.trim()) return;
       const em = (prompt('Icon emoji (ví dụ: 📶, 🏋️, 🐾)', '📌') || '📌').trim();
-      cats[curType].push([name.trim(), em]);
-      curCat = name.trim();
+      cats[catMgrType].push([name.trim(), em]);
+      if (catMgrType === formType) formCat = name.trim();
       saveCats(); form();
     };
     app.querySelectorAll('[data-ren]').forEach(b => b.onclick = () => {
       const idx = +b.dataset.ren;
-      const [oldName, oldEm] = cats[curType][idx];
+      const [oldName, oldEm] = cats[catMgrType][idx];
       const name = prompt('Đổi tên danh mục', oldName);
       if (!name || !name.trim()) return;
       const em = (prompt('Đổi icon emoji', oldEm) || oldEm).trim();
-      cats[curType][idx] = [name.trim(), em];
-      if (curCat === oldName) curCat = name.trim();
+      cats[catMgrType][idx] = [name.trim(), em];
+      if (catMgrType === formType && formCat === oldName) formCat = name.trim();
       saveCats(); form();
     });
     app.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => {
       const idx = +b.dataset.rm;
-      if (cats[curType].length <= 1) return alert('Cần giữ ít nhất 1 danh mục.');
+      if (cats[catMgrType].length <= 1) return alert('Cần giữ ít nhất 1 danh mục.');
       if (!confirm('Xóa danh mục này?')) return;
-      const [removed] = cats[curType].splice(idx, 1);
-      if (curCat === removed) curCat = cats[curType][0][0];
+      const [removed] = cats[catMgrType].splice(idx, 1);
+      if (catMgrType === formType && formCat === removed) formCat = cats[catMgrType][0][0];
       saveCats(); form();
     });
     $('#reset-cat-btn').onclick = () => {
       if (!confirm('Khôi phục danh mục mặc định?')) return;
       cats = JSON.parse(JSON.stringify(DEFAULT_CATS));
-      curCat = catList(curType)[0] || 'Khác';
+      formCat = catList(formType)[0] || 'Khác';
       saveCats(); form();
     };
-    $('#done-cat-btn').onclick = () => { managingCats = false; form(); };
+    $('#done-cat-btn').onclick = () => {
+      managingCats = false;
+      formType = catMgrType;
+      formCat = catList(formType)[0] || 'Khác';
+      form();
+    };
     return;
   }
 
@@ -550,8 +724,8 @@ function form() {
     <h1 style="margin-bottom:14px">${edit ? 'Sửa khoản' : 'Ghi khoản mới'} (${cur === 'JPY' ? '🇯🇵 ¥' : '🇻🇳 đ'})</h1>
     <div class="c">
       <div class="seg">
-        <button type="button" data-ty="chi" class="${curType === 'chi' ? 'on' : ''}">Khoản Chi</button>
-        <button type="button" data-ty="thu" class="${curType === 'thu' ? 'on' : ''}">Khoản Thu</button>
+        <button type="button" data-ty="chi" class="${formType === 'chi' ? 'on' : ''}">Khoản Chi</button>
+        <button type="button" data-ty="thu" class="${formType === 'thu' ? 'on' : ''}">Khoản Thu</button>
       </div>
       <label class="fl">Số tiền (${cur === 'JPY' ? '¥' : 'đ'}) — hỗ trợ máy tính</label>
       <input class="amount-input" id="am" inputmode="numeric" placeholder="0" value="${x.amount ? x.amount.toLocaleString(cur === 'JPY' ? 'ja-JP' : 'vi-VN') : ''}">
@@ -572,18 +746,22 @@ function form() {
 
   const bindCats = () => {
     app.querySelectorAll('.cat-btn[data-c]').forEach(b => b.onclick = () => {
-      curCat = b.dataset.c;
-      app.querySelectorAll('.cat-btn[data-c]').forEach(t => t.classList.toggle('on', t.dataset.c === curCat));
+      formCat = b.dataset.c;
+      app.querySelectorAll('.cat-btn[data-c]').forEach(t => t.classList.toggle('on', t.dataset.c === formCat));
     });
     const mgr = $('#open-cat-mgr');
-    if (mgr) mgr.onclick = () => { managingCats = true; form(); };
+    if (mgr) mgr.onclick = () => {
+      catMgrType = formType;
+      managingCats = true;
+      form();
+    };
   };
   bindCats();
 
-  app.querySelectorAll('.seg button').forEach(b => b.onclick = () => {
-    curType = b.dataset.ty;
-    curCat = catList(curType)[0] || 'Khác';
-    app.querySelectorAll('.seg button').forEach(t => t.classList.toggle('on', t.dataset.ty === curType));
+  app.querySelectorAll('.seg button[data-ty]').forEach(b => b.onclick = () => {
+    formType = b.dataset.ty;
+    formCat = catList(formType)[0] || 'Khác';
+    app.querySelectorAll('.seg button[data-ty]').forEach(t => t.classList.toggle('on', t.dataset.ty === formType));
     $('#cat-grid').innerHTML = renderCats();
     bindCats();
   });
@@ -606,7 +784,18 @@ function form() {
     const amount = /[+\-*/×]/.test(rawAm) ? evalExpr(rawAm.replace(/×/g, '*')) : +rawAm.replace(/\D/g, '');
     const date = $('#da').value;
     if (!amount || !date) return alert('Hãy nhập số tiền và ngày.');
-    const d = { type: curType, amount, cat: curCat, who: $('#wh').value, currency: edit?.currency || cur, date, note: $('#no').value.trim() };
+    const d = {
+      type: formType,
+      amount,
+      cat: formCat,
+      who: $('#wh').value,
+      currency: edit?.currency || cur,
+      date,
+      note: $('#no').value.trim(),
+      createdBy: edit?.createdBy || uid,
+      createdByName: edit?.createdByName || me,
+      createdAt: edit?.createdAt || Date.now()
+    };
     F.setDoc(edit ? F.doc(col, edit.id) : F.doc(col), d).catch(e => alert(e.code));
     month = date.slice(0, 7); selectedDate = date; done();
   };
