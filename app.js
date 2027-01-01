@@ -6,6 +6,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};
 const today = () => new Date(Date.now() - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10);
 
 const APP_NAME = 'Sổ Thu Chi HQ';
+const APP_VERSION = 'v1.0.0';
 const DEFAULT_CATS = {
   chi: [
     ['Ăn uống', '🍜'],
@@ -103,6 +104,8 @@ const applyPrefs = () => {
 };
 applyPrefs();
 
+const curHex = () => (prefs.customColor || (THEMES.find(t => t[0] === prefs.theme) || THEMES[0])[2]).toUpperCase();
+
 const money = (n, cur = prefs.ledger) => cur === 'JPY'
   ? Math.round(n || 0).toLocaleString('ja-JP') + ' ¥'
   : Math.round(n || 0).toLocaleString('vi-VN') + ' đ';
@@ -150,7 +153,7 @@ function login() {
       <button class="p" id="in">Đăng nhập</button>
       <button class="p secondary" id="up">Tạo tài khoản mới</button>
     </div>
-    <div class="app-footer">© 2026 Quy Luong · Sổ Thu Chi HQ</div>`;
+    <div class="app-footer">© 2026 Quy Luong · Sổ Thu Chi HQ ${APP_VERSION}</div>`;
   $('#in').onclick = () => run(() => A.signInWithEmailAndPassword(auth, $('#e').value, $('#pw').value));
   $('#up').onclick = () => run(() => A.createUserWithEmailAndPassword(auth, $('#e').value, $('#pw').value));
 }
@@ -209,12 +212,17 @@ function openTxFromNotif(item) {
   draw();
 }
 
+const actor = x => x.updatedBy || x.createdBy;
+const actorName = x => x.updatedByName || x.createdByName || x.who || 'Người kia';
+const stamp = x => x.updatedAt || x.createdAt || 0;
+const actText = x => (x.updatedAt || 0) - (x.createdAt || 0) > 1000 ? 'vừa sửa khoản' : (x.type === 'thu' ? 'vừa thu' : 'vừa chi');
+
 function showToast(x) {
   const cur = x.currency === 'JPY' ? 'JPY' : 'VND';
   const el = document.createElement('div');
   el.className = 'toast';
-  const whoLabel = x.createdByName || x.who || 'Người kia';
-  const act = x.type === 'thu' ? 'vừa thu' : 'vừa chi';
+  const whoLabel = actorName(x);
+  const act = actText(x);
   el.innerHTML = `
     <div class="toast-ic">${catIcon(x.type || 'chi', x.cat)}</div>
     <div class="toast-body">
@@ -232,8 +240,8 @@ function showToast(x) {
 
 function partnerNotifs() {
   return tx
-    .filter(x => x.createdBy && x.createdBy !== uid)
-    .sort((a, b) => (b.createdAt || b.updatedAt || 0) - (a.createdAt || a.updatedAt || 0))
+    .filter(x => actor(x) && actor(x) !== uid)
+    .sort((a, b) => stamp(b) - stamp(a))
     .slice(0, 30);
 }
 
@@ -248,9 +256,9 @@ function openNotifModal() {
       </div>
       ${list.length ? list.map(x => {
         const cur = x.currency === 'JPY' ? 'JPY' : 'VND';
-        const unread = (x.createdAt || 0) > lastSeen;
-        const whoLabel = x.createdByName || x.who || 'Người kia';
-        const act = x.type === 'thu' ? 'vừa thu' : 'vừa chi';
+        const unread = stamp(x) > lastSeen;
+        const whoLabel = actorName(x);
+        const act = actText(x);
         return `
         <div class="notif-item ${unread ? 'unread' : ''}" data-nid="${x.id}">
           <div class="tx-icon" style="width:38px;height:38px;font-size:18px">${catIcon(x.type || 'chi', x.cat)}</div>
@@ -298,7 +306,7 @@ function start() {
           const d = { id: ch.doc.id, ...ch.doc.data() };
           const ts = d.updatedAt || d.createdAt || 0;
           const key = `${ch.type}:${d.id}:${ts}`;
-          if (d.createdBy && d.createdBy !== uid && !seenEvt.has(key) && ts > loadSeen()) {
+          if (actor(d) && actor(d) !== uid && !seenEvt.has(key) && ts > loadSeen()) {
             seenEvt.add(key);
             showToast(d);
           }
@@ -377,14 +385,14 @@ function draw() {
     : byWho;
 
   const lastSeen = loadSeen();
-  const unreadCount = partnerNotifs().filter(x => (x.createdAt || 0) > lastSeen).length;
+  const unreadCount = partnerNotifs().filter(x => stamp(x) > lastSeen).length;
 
   let h = `
     <div class="top-brand">
       <div class="brand-left">
         <img src="icon.png" alt="Logo ${APP_NAME}">
         <div style="min-width:0">
-          <div class="brand-title">${APP_NAME}</div>
+          <div class="brand-title">${APP_NAME} <span class="ver">${APP_VERSION}</span></div>
           <div class="brand-sub">Bạn là ${esc(me || 'Thành viên')} · ${cur === 'JPY' ? 'Sổ Nhật (¥)' : 'Sổ VN (đ)'}</div>
         </div>
       </div>
@@ -550,29 +558,18 @@ function draw() {
       </div>
 
       <div class="c">
-        <div class="section-title">Bảng màu & Xuất báo cáo</div>
+        <div class="section-title">Bảng màu & Chế độ tối <span>Tự kéo chỉnh màu</span></div>
         <div class="theme-grid">
           ${THEMES.map(([k, t, hex]) => `<button type="button" class="theme-btn ${!prefs.customColor && prefs.theme === k ? 'on' : ''}" data-th="${k}"><span class="theme-dot" style="background:${hex}"></span><span>${t}</span></button>`).join('')}
+          <label class="theme-btn pick ${prefs.customColor ? 'on' : ''}"><span class="theme-dot rainbow"></span><span>Tự chọn</span><input type="color" class="color-in" value="${curHex()}" aria-label="Tự chọn màu"></label>
         </div>
         <div class="color-row">
-          <div><b style="font-size:13.5px">Tự chọn màu chủ đạo</b><div id="color-label" style="font-size:11.5px;color:var(--muted)">${prefs.customColor ? 'Đang dùng: ' + prefs.customColor : 'Chạm ô màu để mở bảng chọn'}</div></div>
-          <div class="color-picker-wrap">
-            <label class="color-swatch-box" id="color-box" style="background:${prefs.customColor || 'var(--primary)'}" title="Chọn màu">
-              <span class="color-swatch-ic">🎨</span>
-              <input type="color" id="color-picker" value="${prefs.customColor || '#D93872'}" aria-label="Tự chọn màu chủ đạo">
-            </label>
-            <button type="button" class="mini-btn del" id="reset-color">Đặt lại</button>
-          </div>
+          <div><b>Kéo chỉnh màu chủ đạo</b><div class="color-code">Mã hiện tại: <b id="color-code">${curHex()}</b></div></div>
+          <label class="color-swatch pick" id="color-box" style="background:${curHex()}"><input type="color" class="color-in" value="${curHex()}" aria-label="Kéo chỉnh màu chủ đạo"></label>
         </div>
-        <div class="swatch-strip">
-          ${['#EC4899','#F43F5E','#0EA5E9','#14B8A6','#F59E0B','#6366F1'].map(hex => {
-            const on = prefs.customColor && prefs.customColor.toLowerCase() === hex.toLowerCase();
-            return `<button type="button" class="swatch-chip ${on ? 'on' : ''}" data-hex="${hex}"><span class="dot" style="background:${hex}"></span><span class="hex">${hex}</span></button>`;
-          }).join('')}
-        </div>
-        <button type="button" class="p secondary" id="dark-btn">${prefs.dark ? 'Tắt chế độ tối' : 'Bật chế độ tối'}</button>
-        <button type="button" class="p secondary" id="print-btn">In / Lưu báo cáo PDF</button>
+        <button type="button" class="p secondary" id="dark-btn">${prefs.dark ? '☀️ Tắt chế độ tối' : '🌙 Bật chế độ tối'}</button>
       </div>
+      <button type="button" class="p secondary" id="print-btn" style="margin:0 0 14px">In / Lưu báo cáo PDF</button>
 
       <div class="c">
         <div class="section-title">Mã mời người kia</div>
@@ -580,12 +577,7 @@ function draw() {
         <button class="p secondary" id="cp">Sao chép mã mời</button>
         <button class="p danger" id="out">Đăng xuất</button>
       </div>
-      <div class="c about-card">
-        <div class="section-title">Giới thiệu</div>
-        <div><b>Sổ Thu Chi HQ v6</b> · 2 luồng VN (đ) & Nhật (¥) + thông báo trong app.</div>
-        <div>Tự chỉnh danh mục thu/chi & kéo chỉnh màu chủ đạo.</div>
-      </div>
-      <div class="app-footer">© 2026 Quy Luong · quyluong95-coder</div>`;
+      <div class="app-footer">© 2026 Quy Luong · quyluong95-coder · ${APP_VERSION}</div>`;
   }
 
   app.innerHTML = h;
@@ -614,27 +606,17 @@ function draw() {
   };
   app.querySelectorAll('[data-st]').forEach(b => b.onclick = () => { statType = b.dataset.st; draw(); });
   app.querySelectorAll('[data-th]').forEach(b => b.onclick = () => { prefs.theme = b.dataset.th; prefs.customColor = ''; applyPrefs(); draw(); });
-  const syncColorUi = val => {
-    const lbl = $('#color-label');
-    const box = $('#color-box');
-    if (lbl) lbl.textContent = val ? 'Đang dùng: ' + val : 'Chạm ô màu để mở bảng chọn';
-    if (box) box.style.background = val || 'var(--primary)';
-    app.querySelectorAll('[data-hex]').forEach(btn => {
-      btn.classList.toggle('on', Boolean(val) && btn.dataset.hex.toLowerCase() === val.toLowerCase());
-    });
-  };
-  const onPickColor = val => {
-    prefs.theme = 'custom';
-    prefs.customColor = val;
-    applyPrefs();
-    syncColorUi(val);
-  };
-  if ($('#color-picker')) {
-    $('#color-picker').addEventListener('input', e => onPickColor(e.target.value));
-    $('#color-picker').addEventListener('change', e => { onPickColor(e.target.value); draw(); });
-  }
-  app.querySelectorAll('[data-hex]').forEach(b => b.onclick = () => { onPickColor(b.dataset.hex); draw(); });
-  if ($('#reset-color')) $('#reset-color').onclick = () => { prefs.customColor = ''; prefs.theme = 'pink'; applyPrefs(); draw(); };
+  app.querySelectorAll('.color-in').forEach(inp => {
+    const pick = val => {
+      prefs.theme = 'custom';
+      prefs.customColor = val;
+      applyPrefs();
+      $('#color-code').textContent = val.toUpperCase();
+      $('#color-box').style.background = val;
+    };
+    inp.oninput = e => pick(e.target.value);
+    inp.onchange = e => { pick(e.target.value); draw(); };
+  });
   if ($('#dark-btn')) $('#dark-btn').onclick = () => { prefs.dark = !prefs.dark; applyPrefs(); draw(); };
   if ($('#print-btn')) $('#print-btn').onclick = () => window.print();
 
@@ -801,7 +783,13 @@ function form() {
   });
 
   const am = $('#am');
-  am.oninput = e => { expr = e.target.value; const n = +e.target.value.replace(/\D/g, ''); e.target.value = n ? n.toLocaleString(cur === 'JPY' ? 'ja-JP' : 'vi-VN') : ''; };
+  am.oninput = e => {
+    const raw = e.target.value.replace(/[.,\s]/g, '').replace(/×/g, '*');
+    if (/[+\-*/]/.test(raw)) { expr = raw; e.target.value = raw; return; }
+    const n = +raw.replace(/\D/g, '');
+    expr = n ? String(n) : '';
+    e.target.value = n ? n.toLocaleString(cur === 'JPY' ? 'ja-JP' : 'vi-VN') : '';
+  };
   app.querySelectorAll('#calc button').forEach(b => b.onclick = () => {
     const k = b.dataset.k;
     if (k === 'AC') { expr = ''; am.value = ''; return; }
@@ -829,7 +817,9 @@ function form() {
       createdBy: edit?.createdBy || uid,
       createdByName: edit?.createdByName || me,
       createdAt: edit?.createdAt || Date.now(),
-      updatedAt: Date.now()
+      updatedAt: Date.now(),
+      updatedBy: uid,
+      updatedByName: me
     };
     F.setDoc(edit ? F.doc(col, edit.id) : F.doc(col), d).catch(e => alert(e.code));
     month = date.slice(0, 7); selectedDate = date; done();
